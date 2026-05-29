@@ -1,0 +1,229 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Data.SqlClient;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace StorePOS
+{
+    public partial class FormCashier : Form
+    {
+        private string connectionString = @"Data Source=DESKTOP-GO6VBUA;Initial Catalog=ТорговаяТочкаБД;Integrated Security=True";
+
+        private int currentUserId = 1;
+
+        public FormCashier()
+        {
+            InitializeComponent();
+            this.Load += FormCashier_Load;
+        }
+
+        private void FormCashier_Load(object sender, EventArgs e)
+        {
+            txtQuantity.Text = "1"; 
+            LoadProducts();         
+            SetupCart();            
+        }
+
+        private void SetupCart()
+        {
+            dgvCart.Columns.Add("ID", "ID");
+            dgvCart.Columns.Add("Name", "Название");
+            dgvCart.Columns.Add("Price", "Цена");
+            dgvCart.Columns.Add("Quantity", "Кол-во");
+            dgvCart.Columns.Add("Subtotal", "Сумма");
+
+            dgvCart.Columns["ID"].Visible = false;
+        }
+
+        private void LoadProducts()
+        {
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                try
+                {
+                    connection.Open();
+                    string query = "SELECT Идентификатор, Название, Цена FROM [Товар]";
+                    SqlDataAdapter adapter = new SqlDataAdapter(query, connection);
+                    DataTable table = new DataTable();
+                    adapter.Fill(table);
+
+                    dgvProducts.DataSource = table;
+                    if (dgvProducts.Columns["Идентификатор"] != null)
+                        dgvProducts.Columns["Идентификатор"].Visible = false;
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Ошибка загрузки товаров: " + ex.Message);
+                }
+            }
+        }
+
+        private void btnAddToCart_Click(object sender, EventArgs e)
+        {
+            if (dgvProducts.CurrentRow == null)
+            {
+                MessageBox.Show("Выберите товар из списка слева!");
+                return;
+            }
+
+            if (!int.TryParse(txtQuantity.Text, out int quantity) || quantity <= 0)
+            {
+                MessageBox.Show("Введите корректное количество!");
+                return;
+            }
+
+            string id = dgvProducts.CurrentRow.Cells["Идентификатор"].Value.ToString();
+            string name = dgvProducts.CurrentRow.Cells["Название"].Value.ToString();
+            decimal price = Convert.ToDecimal(dgvProducts.CurrentRow.Cells["Цена"].Value);
+
+            decimal subtotal = price * quantity;
+
+            dgvCart.Rows.Add(id, name, price, quantity, subtotal);
+
+            CalculateTotal();
+
+            txtQuantity.Text = "1";
+        }
+
+
+        private void CalculateTotal()
+        {
+            decimal total = 0;
+
+            foreach (DataGridViewRow row in dgvCart.Rows)
+            {
+                if (row.Cells["Subtotal"].Value != null)
+                {
+                    total += Convert.ToDecimal(row.Cells["Subtotal"].Value);
+                }
+            }
+
+            lblTotal.Text = "Итого: " + total.ToString() + " руб.";
+        }
+
+        private void btnCheckout_Click(object sender, EventArgs e)
+        {
+            if (dgvCart.Rows.Count == 0 || (dgvCart.Rows.Count == 1 && dgvCart.Rows[0].IsNewRow))
+            {
+                MessageBox.Show("Корзина пуста!");
+                return;
+            }
+
+            decimal totalSum = 0;
+            foreach (DataGridViewRow row in dgvCart.Rows)
+            {
+                if (!row.IsNewRow && row.Cells["Subtotal"].Value != null)
+                {
+                    totalSum += Convert.ToDecimal(row.Cells["Subtotal"].Value);
+                }
+            }
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                try
+                {
+                    connection.Open();
+
+                    using (SqlTransaction transaction = connection.BeginTransaction())
+                    {
+                        try
+                        {
+                            string insertSaleQuery = @"
+                                INSERT INTO [Продажа] (ДатаВремяПродажи, ИдентификаторКассира, ИтоговаяСумма) 
+                                VALUES (GETDATE(), @UserId, @TotalSum);
+                                SELECT SCOPE_IDENTITY();";
+
+                            int newSaleId;
+                            using (SqlCommand cmdSale = new SqlCommand(insertSaleQuery, connection, transaction))
+                            {
+                                cmdSale.Parameters.AddWithValue("@UserId", currentUserId);
+                                cmdSale.Parameters.AddWithValue("@TotalSum", totalSum);
+
+                                newSaleId = Convert.ToInt32(cmdSale.ExecuteScalar());
+                            }
+
+                            foreach (DataGridViewRow row in dgvCart.Rows)
+                            {
+                                if (!row.IsNewRow)
+                                {
+                                    int productId = Convert.ToInt32(row.Cells["ID"].Value);
+                                    int quantityToSubtract = Convert.ToInt32(row.Cells["Quantity"].Value);
+                                    decimal pricePerUnit = Convert.ToDecimal(row.Cells["Price"].Value);
+
+                                    string insertDetailsQuery = @"
+                                        INSERT INTO [ДеталиПродажи] (ИдентификаторПродажи, ИдентификаторТовара, Количество, ЦенаЗаЕдиницу) 
+                                        VALUES (@SaleId, @ProductId, @Qty, @Price);";
+
+                                    using (SqlCommand cmdDetails = new SqlCommand(insertDetailsQuery, connection, transaction))
+                                    {
+                                        cmdDetails.Parameters.AddWithValue("@SaleId", newSaleId);
+                                        cmdDetails.Parameters.AddWithValue("@ProductId", productId);
+                                        cmdDetails.Parameters.AddWithValue("@Qty", quantityToSubtract);
+                                        cmdDetails.Parameters.AddWithValue("@Price", pricePerUnit);
+
+                                        cmdDetails.ExecuteNonQuery();
+                                    }
+
+                                    string updateStockQuery = @"
+                                        UPDATE [Товар] 
+                                        SET КоличествоНаСкладе = КоличествоНаСкладе - @qty 
+                                        WHERE Идентификатор = @id";
+
+                                    using (SqlCommand cmdUpdate = new SqlCommand(updateStockQuery, connection, transaction))
+                                    {
+                                        cmdUpdate.Parameters.AddWithValue("@qty", quantityToSubtract);
+                                        cmdUpdate.Parameters.AddWithValue("@id", productId);
+
+                                        cmdUpdate.ExecuteNonQuery();
+                                    }
+                                }
+                            }
+
+                            transaction.Commit();
+
+                            MessageBox.Show("Продажа успешно оформлена! Чековые данные сохранены, остатки обновлены.");
+
+                            dgvCart.Rows.Clear();
+                            CalculateTotal();
+                            LoadProducts();
+                        }
+                        catch (Exception ex)
+                        {
+                            transaction.Rollback();
+                            throw new Exception("Сбой операции внутри транзакции: " + ex.Message);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Ошибка при оформлении продажи: " + ex.Message);
+                }
+            }
+        }
+
+        private void btnExit_Click(object sender, EventArgs e)
+        {
+            Application.Exit();
+        }
+
+        private void btnRemoveFromCart_Click(object sender, EventArgs e)
+        {
+            if (dgvCart.CurrentRow != null && !dgvCart.CurrentRow.IsNewRow)
+            {
+                dgvCart.Rows.Remove(dgvCart.CurrentRow);
+
+                CalculateTotal();
+            }
+            else
+            {
+                MessageBox.Show("Сначала выберите товар в чеке для удаления!");
+            }
+        }
+    }
+}

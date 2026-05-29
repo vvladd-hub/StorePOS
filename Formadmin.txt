@@ -1,0 +1,267 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Data.SqlClient;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace StorePOS
+{
+    public partial class FormAdmin : Form
+    {
+        private string connectionString = @"Data Source=DESKTOP-GO6VBUA;Initial Catalog=ТорговаяТочкаБД;Integrated Security=True";
+
+        public FormAdmin()
+        {
+            InitializeComponent();
+        }
+
+        private void FormAdmin_Load(object sender, EventArgs e)
+        {
+            LoadAllData();
+        }
+
+        private void LoadAllData()
+        {
+            LoadProducts();
+            LoadCategories();
+            LoadUsers();
+        }
+
+        private void LoadProducts()
+        {
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = @"
+                    SELECT 
+                        Т.Идентификатор AS [ID],
+                        Т.Название AS [Товар],
+                        Т.Цена AS [Цена],
+                        Т.КоличествоНаСкладе AS [Остаток],
+                        К.Название AS [Категория]
+                    FROM [Товар] Т
+                    LEFT JOIN [Категория] К ON Т.ИдентификаторКатегории = К.Идентификатор";
+                SqlDataAdapter adapter = new SqlDataAdapter(query, connection);
+                DataTable table = new DataTable();
+                adapter.Fill(table);
+                dgvProducts.DataSource = table;
+            }
+        }
+
+        private void LoadCategories()
+        {
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "SELECT Идентификатор AS [ID], Название AS [Категория] FROM [Категория]";
+                SqlDataAdapter adapter = new SqlDataAdapter(query, connection);
+                DataTable table = new DataTable();
+                adapter.Fill(table);
+                dgvCategories.DataSource = table;
+            }
+        }
+
+        private void LoadUsers()
+        {
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = @"
+                    SELECT 
+                        П.Идентификатор AS [ID],
+                        П.ФИО_Сотрудника AS [ФИО],
+                        П.Логин AS [Логин],
+                        Р.НазваниеРоли AS [Должность]
+                    FROM [Пользователь] П
+                    LEFT JOIN [Роль] Р ON П.ИдентификаторРоли = Р.Идентификатор";
+                SqlDataAdapter adapter = new SqlDataAdapter(query, connection);
+                DataTable table = new DataTable();
+                adapter.Fill(table);
+                dgvUsers.DataSource = table;
+            }
+        }
+
+        private void btnAddProduct_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(txtProductName.Text) || string.IsNullOrWhiteSpace(txtProductPrice.Text) ||
+                string.IsNullOrWhiteSpace(txtProductQuantity.Text) || string.IsNullOrWhiteSpace(txtProductCategory.Text))
+            {
+                MessageBox.Show("Заполните все поля!"); return;
+            }
+
+            if (!decimal.TryParse(txtProductPrice.Text, out decimal price) || !int.TryParse(txtProductQuantity.Text, out int qty))
+            {
+                MessageBox.Show("Ошибка в формате цены или количества."); return;
+            }
+
+            if (!int.TryParse(txtProductCategory.Text, out int catId))
+            {
+                MessageBox.Show("Категория должна быть числом (ID категории)!"); return;
+            }
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "INSERT INTO [Товар] (Название, Цена, КоличествоНаСкладе, ИдентификаторКатегории) VALUES (@name, @price, @qty, @catId)";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@name", txtProductName.Text);
+                    cmd.Parameters.AddWithValue("@price", price);
+                    cmd.Parameters.AddWithValue("@qty", qty);
+                    cmd.Parameters.AddWithValue("@catId", catId);
+
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadProducts();
+        }
+
+        private void btnUpdateProduct_Click(object sender, EventArgs e)
+        {
+            if (dgvProducts.CurrentRow == null) return;
+            int id = Convert.ToInt32(dgvProducts.CurrentRow.Cells["ID"].Value);
+
+            if (!decimal.TryParse(txtProductPrice.Text, out decimal price) || !int.TryParse(txtProductQuantity.Text, out int qty))
+            {
+                MessageBox.Show("Ошибка в формате цены или количества."); return;
+            }
+
+            if (!int.TryParse(txtProductCategory.Text, out int catId))
+            {
+                MessageBox.Show("Категория должна быть числом (ID категории)!"); return;
+            }
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "UPDATE [Товар] SET Название=@name, Цена=@price, КоличествоНаСкладе=@qty, ИдентификаторКатегории=@catId WHERE Идентификатор=@id";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@name", txtProductName.Text);
+                    cmd.Parameters.AddWithValue("@price", price);
+                    cmd.Parameters.AddWithValue("@qty", qty);
+                    cmd.Parameters.AddWithValue("@catId", catId);
+                    cmd.Parameters.AddWithValue("@id", id);
+
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadProducts();
+        }
+
+        private void btnDeleteProduct_Click(object sender, EventArgs e)
+        {
+            if (dgvProducts.CurrentRow == null) return;
+            int id = Convert.ToInt32(dgvProducts.CurrentRow.Cells["ID"].Value);
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "DELETE FROM [Товар] WHERE Идентификатор=@id";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@id", id);
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadProducts();
+        }
+
+        private void btnAddCategory_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(txtCategoryName.Text)) return;
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "INSERT INTO [Категория] (Название) VALUES (@name)";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@name", txtCategoryName.Text);
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadCategories();
+        }
+
+        private void btnDeleteCategory_Click(object sender, EventArgs e)
+        {
+            if (dgvCategories.CurrentRow == null) return;
+            int id = Convert.ToInt32(dgvCategories.CurrentRow.Cells["ID"].Value);
+
+            try
+            {
+                using (SqlConnection connection = new SqlConnection(connectionString))
+                {
+                    string query = "DELETE FROM [Категория] WHERE Идентификатор=@id";
+                    using (SqlCommand cmd = new SqlCommand(query, connection))
+                    {
+                        cmd.Parameters.AddWithValue("@id", id);
+                        connection.Open();
+                        cmd.ExecuteNonQuery();
+                    }
+                }
+                LoadCategories();
+            }
+            catch
+            {
+                MessageBox.Show("Нельзя удалить категорию, в которой есть товары!");
+            }
+        }
+
+        private void btnAddUser_Click(object sender, EventArgs e)
+        {
+            if (string.IsNullOrWhiteSpace(txtUserFIO.Text) || string.IsNullOrWhiteSpace(txtUserLogin.Text) ||
+                string.IsNullOrWhiteSpace(txtUserPassword.Text) || string.IsNullOrWhiteSpace(txtUserRole.Text))
+            {
+                MessageBox.Show("Заполните все поля!"); return;
+            }
+
+            if (!int.TryParse(txtUserRole.Text, out int roleId))
+            {
+                MessageBox.Show("Роль должна быть числом (ID роли)!"); return;
+            }
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "INSERT INTO [Пользователь] (ФИО_Сотрудника, Логин, ХэшПароля, ИдентификаторРоли) VALUES (@fio, @login, @pass, @roleId)";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@fio", txtUserFIO.Text);
+                    cmd.Parameters.AddWithValue("@login", txtUserLogin.Text);
+                    cmd.Parameters.AddWithValue("@pass", txtUserPassword.Text);
+                    cmd.Parameters.AddWithValue("@roleId", roleId);
+
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadUsers();
+        }
+
+        private void btnDeleteUser_Click(object sender, EventArgs e)
+        {
+            if (dgvUsers.CurrentRow == null) return;
+            int id = Convert.ToInt32(dgvUsers.CurrentRow.Cells["ID"].Value);
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                string query = "DELETE FROM [Пользователь] WHERE Идентификатор=@id";
+                using (SqlCommand cmd = new SqlCommand(query, connection))
+                {
+                    cmd.Parameters.AddWithValue("@id", id);
+                    connection.Open();
+                    cmd.ExecuteNonQuery();
+                }
+            }
+            LoadUsers();
+        }
+
+        private void btnExit_Click(object sender, EventArgs e)
+        {
+            Application.Exit();
+        }
+    }
+}

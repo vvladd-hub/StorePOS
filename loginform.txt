@@ -1,0 +1,86 @@
+using System;
+using System.Collections.Generic;
+using System.ComponentModel;
+using System.Data;
+using System.Data.SqlClient;
+using System.Drawing;
+using System.Linq;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+
+namespace StorePOS
+{
+    public partial class FormLogin : Form
+    {
+        private string connectionString = @"Data Source=DESKTOP-GO6VBUA;Initial Catalog=ТорговаяТочкаБД;Integrated Security=True";
+
+        public FormLogin()
+        {
+            InitializeComponent();
+        }
+
+        private void btnLogin_Click(object sender, EventArgs e)
+        {
+            string login = txtLogin.Text;
+            string password = txtPassword.Text;
+
+            using (SqlConnection connection = new SqlConnection(connectionString))
+            {
+                try
+                {
+                    connection.Open();
+                    string query = "SELECT ИдентификаторРоли, ФИО_Сотрудника FROM [Пользователь] WHERE Логин = @login AND ХэшПароля = @password";
+
+                    using (SqlCommand cmd = new SqlCommand(query, connection))
+                    {
+                        cmd.Parameters.AddWithValue("@login", login);
+                        cmd.Parameters.AddWithValue("@password", password);
+
+                        using (SqlDataReader reader = cmd.ExecuteReader())
+                        {
+                            if (reader.Read())
+                            {
+                                int roleId = Convert.ToInt32(reader["ИдентификаторРоли"]);
+                                string fio = reader["ФИО_Сотрудника"].ToString();
+
+                                MessageBox.Show("Добро пожаловать, " + fio + "!");
+
+                                if (roleId == 1)
+                                {
+                                    FormAdmin adminForm = new FormAdmin();
+                                    adminForm.Show();
+                                }
+                                else if (roleId == 2)
+                                {
+                                    FormCashier cashierForm = new FormCashier();
+                                    cashierForm.Show();
+                                }
+                                else
+                                {
+                                    MessageBox.Show("Роль пользователя не распознана!");
+                                    return;
+                                }
+
+                                this.Hide();
+                            }
+                            else
+                            {
+                                MessageBox.Show("Неверный логин или пароль!");
+                            }
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("Ошибка подключения: " + ex.Message);
+                }
+            }
+        }
+
+        private void FormLogin_FormClosed(object sender, FormClosedEventArgs e)
+        {
+            Application.Exit();
+        }
+    }
+}
